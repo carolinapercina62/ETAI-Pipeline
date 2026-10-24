@@ -189,3 +189,73 @@ Focusing on the groups with the most statistically significant sample sizes (Afr
 
 3. **Baseline Behavior (Dummy):** 
    - The **54.9%** baseline accuracy represents the proportion of non-reoffenders (class 0: 3,170 out of 5,771). Its FPR is 0% across all racial subgroups because the dummy model exclusively predicts "0" (no reoffense) for every individual.
+
+
+# Week 7
+
+# Reports / Results Summary
+
+### Hyperparameter Configuration & Experimental Setup
+
+The models were evaluated on the development set ($N = 5,771$, with a locked $20\%$ test set held out) using 5-fold stratified cross-validation (`shuffle=True`, `random_state=42`) and a standardized preprocessing pipeline (`encoder=target`, `scaler=robust`). Both default configurations (`params={}`) and hyperparameter-tuned configurations (via Optuna, 30 trials $\times$ 5-fold nested CV optimizing `roc_auc`) were assessed:
+
+- **AdaBoost (Tuned):** `estimator__max_depth = 4`, `n_estimators = 55`, `learning_rate = 0.1674` (whole development set refit)
+- **Decision Tree (Tuned):** `max_depth = 5`, `min_samples_leaf = 115`, `criterion = 'gini'` (whole development set refit)
+- **Random Forest (Tuned - Scoreboard):** Evaluated via 30-trial nested CV (`encoder=target`, `scaler=robust`)
+- **Oblique Random Forest (Tuned - Scoreboard):** Evaluated via 30-trial nested CV (`encoder=target`, `scaler=robust`)
+- **Naive Bayes (Tuned - Scoreboard):** Evaluated via 30-trial nested CV (`encoder=target`, `scaler=robust`)
+- **Baseline (Dummy):** No-model floor (`roc_auc = 0.500`, majority class `0` proportion $= 54.9\%$)
+
+---
+
+### Performance and Fairness Comparison
+
+Focusing on the detailed logs for **Decision Tree** and **AdaBoost** across untuned and tuned (nested CV) regimes, alongside the out-of-fold fairness audits on the largest demographic subgroups (African-American, $n=1,420$; Caucasian, $n=1,161$):
+
+| Metric | AdaBoost (Tuned) | AdaBoost (Untuned) | Decision Tree (Tuned) | Decision Tree (Untuned) | COMPAS Score | Dummy (Baseline) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Validation ROC-AUC** | **0.727 (±0.015)** | 0.718 (±0.015) | 0.717 (±0.017) | 0.608 (±0.015) | — | 0.500 |
+| **Validation Accuracy** | **68.3% (±1.5%)** | 66.8% (±1.3%) | 67.6% (±1.2%) | 60.8% (±1.2%) | — | 54.9% |
+| **Balanced Accuracy** | **67.3% (±1.5%)** | 65.9% (±1.1%) | 66.5% (±1.2%) | 59.8% (±1.1%) | — | 50.0% |
+| **F1-Score (Class 1)** | **0.618 (±0.022)** | 0.608 (±0.021) | 0.608 (±0.018) | 0.533 (±0.015) | — | 0.000 |
+| **Average Precision** | **0.689 (±0.025)** | 0.669 (±0.022) | 0.668 (±0.024) | 0.536 (±0.014) | — | — |
+| **Train-Val Gap (ROC-AUC)** | +0.013 (Minimal) | **+0.003 (None)** | +0.015 (Minimal) | +0.108 (Overfitting) | — | 0.000 |
+| **FPR (African-American)** | 30% | — | 30% | — | 45% | 0% |
+| **FPR (Caucasian)** | 17% | — | 18% | — | 23% | 0% |
+| **FPR Difference (AA - C)** | **13 p.p.** | — | **12 p.p.** | — | **22 p.p.** | **0 p.p.** |
+
+*Table 1: Cross-validation performance and out-of-fold False Positive Rate (FPR) comparison across development set predictions (threshold = 0.5).*
+
+---
+
+### Overall Scoreboard Summary
+
+Comparing all evaluated models across the experimental runs on the selection metric (`roc_auc`):
+
+| Run ID | Model | Tuned ROC-AUC (Nested CV) | Untuned ROC-AUC | Tuning Gain ($\Delta$) | No-Model Floor |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `20261024_213021` | **Random Forest** | **0.727 (±0.016)** | 0.683 | +0.044 | 0.500 |
+| `20261024_214727` | **AdaBoost** | **0.727 (±0.015)** | **0.718** | +0.009 | 0.500 |
+| `20261024_214026` | **Oblique Random Forest** | 0.726 (±0.015) | 0.683 | +0.043 | 0.500 |
+| `20261024_212447` | **Decision Tree** | 0.717 (±0.017) | 0.608 | **+0.109** | 0.500 |
+| `20261024_212321` | **Naive Bayes** | 0.705 (±0.012) | 0.685 | +0.020 | 0.500 |
+
+*Table 2: Consolidated scoreboard ranking models by honest nested cross-validation ROC-AUC.*
+
+---
+
+### Key Findings
+
+1. **Overall Performance & Generalization:**
+   - **AdaBoost** and **Random Forest** tied for the highest honest validation performance (`roc_auc = 0.727`), with **AdaBoost** showing slightly lower variance across folds (`±0.015` vs. `±0.016`) and reaching **68.3%** validation accuracy (**67.3%** balanced accuracy).
+   - Untuned **AdaBoost** demonstrated strong out-of-the-box generalization (`roc_auc = 0.718`, accuracy = **66.8%**) with virtually zero overfitting (train-validation gap of **+0.003**).
+   - **Optimism Check:** For both Decision Tree and AdaBoost, nested CV confirmed an optimism of `-0.001` between inner-fold tuning (`inner_best`) and outer-fold validation, proving that the 30-trial Optuna search did not overfit the validation splits.
+
+2. **Impact of Hyperparameter Tuning (Pruning):**
+   - The unconstrained **Decision Tree** suffered from severe overfitting (train-validation gap of **+0.108**, `roc_auc = 0.608`, accuracy = **60.8%**).
+   - Applying Optuna hyperparameter tuning constrained tree complexity (constraining `max_depth` between 6 and 20 and `min_samples_leaf` between 47 and 158 across outer folds, settling on `max_depth = 5` and `min_samples_leaf = 115` on the full development refit). This reduced the train-validation gap to **+0.015** and boosted `roc_auc` by **+0.109** (to **0.717**) and accuracy to **67.6%**.
+
+3. **Algorithmic Fairness & Racial Disparity:**
+   - Both tuned **Decision Tree** and **AdaBoost** improved substantially over COMPAS's native risk score, reducing the False Positive Rate (FPR) for African-American defendants from **45% to 30%** (-15 p.p.) and for Caucasian defendants from **23% to 17%–18%** (-5 to -6 p.p.).
+   - Despite lower absolute error rates, systematic disparity persists: African-American defendants who did not reoffend are still incorrectly flagged at nearly double the rate of Caucasian defendants (**30% vs. 17%** in AdaBoost, a **13 p.p.** gap; **30% vs. 18%** in Decision Tree, a **12 p.p.** gap).
+   - Lower-sample subgroups in **AdaBoost** showed FPRs of **15%** for Hispanic ($n=311$), **17%** for Other ($n=185$), **10%** for Asian ($n=21$), and **17%** for Native American ($n=6$).
