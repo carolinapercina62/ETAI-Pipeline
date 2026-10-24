@@ -112,7 +112,7 @@ Focusing on the groups with the most statistically significant sample sizes (Afr
 
 *   **Decision Tree Overfitting:** The high gap between training and testing indicates that the Decision Tree grew too much and memorized noise. The ideal solution for the next iteration is to limit the model's complexity by introducing regularization hyperparameters like `max_depth` or `min_samples_split`.
 
-# week 3
+# week 3 and week 4
 
 ### Hyperparameter Configuration
 
@@ -140,3 +140,52 @@ Focusing on the groups with the most statistically significant sample sizes (Afr
 1. **Overall Performance:** Logistic Regression and Decision Tree achieved the highest accuracy, both at 67.2%. Logistic Regression proved to be the most stable and robust, showing a near-zero train-validation gap (+0.003), whereas the Random Forest clearly suffered from overfitting (+0.085).
 2. **Algorithmic Fairness:** All predictive models exhibited clear racial bias. The False Positive Rate (individuals who did not reoffend, but the model predicted they would) is consistently higher for African-American defendants compared to Caucasian defendants, with a systematic difference of 12 to 13 percentage points.
 3. **Baseline Behavior (Dummy):** The 54.9% accuracy reflects the majority class distribution. Its FPR is zero across all groups because this model simply predicted "0" (no reoffense) for every individual in the sample.
+
+
+# week 5 and week 6
+
+# Reports / Results Summary
+
+### Hyperparameter Configuration
+
+The models were evaluated using 5-fold stratified cross-validation (`encoder=target`, `scaler=robust`) with the following default hyperparameter configurations (`params={}`):
+
+- **Logistic Regression:** Default parameters
+- **AdaBoost:** Default parameters
+- **Random Forest:** Default parameters (`random_state = 42` implicitly via CV setup)
+- **Oblique Random Forest:** Default parameters
+- **Decision Tree:** Default parameters (untuned)
+- **Dummy:** `strategy = 'most_frequent'` (predicts majority class `0`)
+
+---
+
+### Performance and Fairness Comparison
+
+Focusing on the groups with the most statistically significant sample sizes (African-American, n=1420; Caucasian, n=1161), the table below summarizes the core metrics obtained during cross-validation across all evaluated models.
+
+| Metric | Logistic Regression | AdaBoost | Random Forest | Oblique Random Forest | Decision Tree | Dummy (Baseline) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Validation Accuracy** | **67.2%** | 66.8% | 65.0% | 64.8% | 61.2% | 54.9% |
+| **Train-Validation Gap** | +0.003 (No Overfitting) | +0.003 (No Overfitting) | +0.080 (Moderate Overfitting) | +0.113 (Severe Overfitting) | +0.082 (Overfitting) | 0.000 |
+| **FPR (African-American)** | 26% | 33% | 35% | 35% | 35% | 0% |
+| **FPR (Caucasian)** | 13% | 20% | 24% | 22% | 25% | 0% |
+| **FPR Difference** | **13 p.p.** | **13 p.p.** | **11 p.p.** | **13 p.p.** | **10 p.p.** | **0 p.p.** |
+
+*Table 1: Performance and False Positive Rate (FPR) comparison across development set out-of-fold predictions.*
+
+---
+
+### Key Findings
+
+1. **Overall Performance:** 
+   - **Logistic Regression** achieved the highest validation accuracy (**67.2%**), closely followed by **AdaBoost** (**66.8%**). Both models demonstrated excellent generalization stability with virtually no overfitting (train-validation gap of **+0.003**).
+   - Tree-based ensemble models (**Random Forest** at 65.0% and **Oblique Random Forest** at 64.8%) suffered from notable overfitting gaps (+0.080 and +0.113, respectively).
+   - The unconstrained **Decision Tree** performed poorly (**61.2%** accuracy) due to overfitting (+0.082 gap), emphasizing the need for hyperparameter pruning/tuning (`max_depth`, `min_samples_leaf`).
+
+2. **Algorithmic Fairness:** 
+   - All non-baseline predictive models exhibited substantial and systematic racial disparity.
+   - Across all models, African-American defendants face a significantly higher False Positive Rate (FPR) — individuals who did **not** reoffend but were incorrectly predicted to — compared to Caucasian defendants, with disparity gaps ranging from **10 to 13 percentage points**.
+   - Comparing to COMPAS's raw score metrics (African-American FPR = 45%, Caucasian FPR = 23%), Logistic Regression reduced the overall FPR for both groups (26% vs 13%) while preserving a 13 p.p. disparity.
+
+3. **Baseline Behavior (Dummy):** 
+   - The **54.9%** baseline accuracy represents the proportion of non-reoffenders (class 0: 3,170 out of 5,771). Its FPR is 0% across all racial subgroups because the dummy model exclusively predicts "0" (no reoffense) for every individual.
