@@ -259,3 +259,83 @@ Comparing all evaluated models across the experimental runs on the selection met
    - Both tuned **Decision Tree** and **AdaBoost** improved substantially over COMPAS's native risk score, reducing the False Positive Rate (FPR) for African-American defendants from **45% to 30%** (-15 p.p.) and for Caucasian defendants from **23% to 17%–18%** (-5 to -6 p.p.).
    - Despite lower absolute error rates, systematic disparity persists: African-American defendants who did not reoffend are still incorrectly flagged at nearly double the rate of Caucasian defendants (**30% vs. 17%** in AdaBoost, a **13 p.p.** gap; **30% vs. 18%** in Decision Tree, a **12 p.p.** gap).
    - Lower-sample subgroups in **AdaBoost** showed FPRs of **15%** for Hispanic ($n=311$), **17%** for Other ($n=185$), **10%** for Asian ($n=21$), and **17%** for Native American ($n=6$).
+
+
+# Week 8
+
+### Hyperparameter Configuration & Experimental Setup
+
+Models were evaluated with 5-fold outer nested CV (30 Optuna trials $\times$ 5 inner folds, optimizing `roc_auc`). Feature selection and tuning both sit inside the nested loop, so the estimates are free of selection and tuning leakage. Both untuned and tuned configurations were assessed.
+
+- **Automated Feature Selection (VoteSelector):** ensemble-voting selector applied before tuning, with its decision threshold tuned inside the nested loop (`select__min_votes` $\in \{1, 2, 3\}$). All models retained only **2 of 10 features** (`numeric__age`, `numeric__priors_count`).
+- **XGBoost (New):** Optuna-tuned tree regularization (`gamma`, `reg_alpha`, `reg_lambda`, `min_child_weight`, `colsample_bytree`).
+- **Gradient Boosting, Hist Gradient Boosting, AdaBoost, Random Forest, Decision Tree, Naive Bayes (Tuned):** evaluated via 30-trial nested CV with VoteSelector. Naive Bayes tunes `var_smoothing`.
+- **Baseline (Dummy):** no-model floor (`roc_auc = 0.500`, accuracy = 54.9%).
+
+---
+
+### Performance and Fairness Comparison
+
+Honest nested-CV estimates, with fairness audits based on out-of-fold False Positive Rate (FPR) for African-American (AA) and Caucasian (C) defendants (threshold = 0.5).
+
+| Model | Untuned ROC-AUC | Tuned ROC-AUC (Val) | Train-Val Gap (ROC-AUC) | Tuned Accuracy | Tuned F1 | Features Kept | FPR (AA) | FPR (C) | FPR Diff (AA − C) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Gradient Boosting** | 0.723 | **0.726** | +0.006 | **68.0%** | 0.612 | 2 of 10 | 29% | 16% | **13 p.p.** |
+| **XGBoost (New)** | 0.706 | **0.726** | +0.005 | **68.0%** | **0.616** | 2 of 10 | 31% | 16–17% | **14–15 p.p.** |
+| **Hist Gradient Boosting** | 0.709 | 0.725 | +0.008 | **68.0%** | 0.612 | 2 of 10 | 29% | 16% | **13 p.p.** |
+| **AdaBoost** | 0.714 | 0.723 | +0.009 | 67.7% | 0.613 | 2 of 10 | 31% | 16–17% | **14–15 p.p.** |
+| **Random Forest** | 0.672 | 0.723 | +0.013 | 67.9% | 0.613 | 2 of 10 | 30% | 16% | **14 p.p.** |
+| **Decision Tree** | 0.656 | 0.718 | +0.015 | 67.7% | 0.605 | 2 of 10 | 30% | 16% | **14 p.p.** |
+| **Naive Bayes** | 0.704 | 0.708 | +0.001 | 63.2% | 0.412 | 2 of 10 | 13% | 5% | **8 p.p.** |
+| **COMPAS Score** | — | — | — | — | — | — | 45% | 23% | **22 p.p.** |
+| **Dummy (Baseline)** | 0.500 | 0.500 | 0.000 | 54.9% | 0.000 | 0 of 10 | 0% | 0% | **0 p.p.** |
+
+*Table 1: Nested-CV performance and out-of-fold FPR comparison with VoteSelector feature selection.*
+
+---
+
+### Overall Scoreboard Summary
+
+Models ranked on the selection metric (`roc_auc`):
+
+| Rank | Model | Tuned ROC-AUC (Nested CV) | Untuned ROC-AUC | Tuning Gain ($\Delta$) | No-Model Floor |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 (tie) | **Gradient Boosting** | **0.726** | 0.723 | +0.003 | 0.500 |
+| 1 (tie) | **XGBoost (New)** | **0.726** | 0.706 | +0.020 | 0.500 |
+| 3 | **Hist Gradient Boosting** | 0.725 | 0.709 | +0.016 | 0.500 |
+| 4 (tie) | **AdaBoost** | 0.723 | 0.714 | +0.009 | 0.500 |
+| 4 (tie) | **Random Forest** | 0.723 | 0.672 | +0.051 | 0.500 |
+| 6 | **Decision Tree** | 0.718 | 0.656 | **+0.062** | 0.500 |
+| 7 | **Naive Bayes** | 0.708 | 0.704 | +0.004 | 0.500 |
+
+*Table 2: Consolidated scoreboard ranking models by honest nested cross-validation ROC-AUC.*
+
+---
+
+### Key Findings
+
+1. **Aggressive Dimensionality Reduction:**
+   - Every model converged on keeping only **2 of 10 features** (`age` and `priors_count`), discarding 80% of the inputs.
+   - Predictive capacity stayed essentially intact, dropping only marginally from the Week 7 ceiling (**0.728 → 0.726** `roc_auc`).
+   - The predictive signal in this dataset is concentrated almost entirely in these two features.
+
+2. **Gradient Boosting & XGBoost Lead the Board:**
+   - **Gradient Boosting** and the newly added **XGBoost** tied for the top honest validation score (`roc_auc = 0.726`, accuracy = **68.0%**).
+   - **XGBoost** achieved the best F1-score (**0.616**) with a very small train-validation gap (**+0.005**).
+
+3. **Ensemble Stability and Variance Control:**
+   - The tree ensembles (Gradient Boosting, Hist Gradient Boosting, Random Forest, AdaBoost) clustered tightly between **0.723 and 0.726** ROC-AUC.
+   - With feature selection embedded, the single Decision Tree and the Random Forest showed virtually no overfitting after tuning. Their gaps compressed from **+0.101–+0.118** to **+0.013–+0.015**.
+
+4. **Persistent Naive Bayes Skew:**
+   - Tuning `var_smoothing` raised Naive Bayes to **0.708** ROC-AUC with a near-zero gap (**+0.001**).
+   - At the default 0.5 threshold it remains heavily biased toward the negative class. Precision is high (**0.735**), but recall is poor (**0.287**), which lowers accuracy (**63.2%**) and F1 (**0.412**).
+
+5. **Algorithmic Fairness & Racial Disparity:**
+   - The FPR gap stayed stable and well below the commercial COMPAS benchmark (**22 p.p.**: 45% AA vs. 23% C).
+   - Gradient Boosting and Hist Gradient Boosting reached a **13 p.p.** gap (29% vs. 16%). Random Forest and Decision Tree had a **14 p.p.** gap (30% vs. 16%). AdaBoost and XGBoost had a **14–15 p.p.** gap (31% vs. 16–17%).
+   - Naive Bayes shows the lowest absolute rates (**8 p.p.**: 13% vs. 5%), but only because of its conservative, low-recall predictions, not because of fairer behavior.
+   - A systematic disparity persists: African-American defendants who did not reoffend are still flagged at roughly twice the rate of Caucasian defendants.
+
+6. **Conclusion:**
+   - By filtering down to the 2 core features with VoteSelector, Gradient Boosting and XGBoost reach top-tier performance (**0.726 ROC-AUC, 68.0% accuracy**) with faster training, leaner pipelines and robust generalization.
