@@ -339,3 +339,82 @@ Models ranked on the selection metric (`roc_auc`):
 
 6. **Conclusion:**
    - By filtering down to the 2 core features with VoteSelector, Gradient Boosting and XGBoost reach top-tier performance (**0.726 ROC-AUC, 68.0% accuracy**) with faster training, leaner pipelines and robust generalization.
+
+# Week 9 and 10
+
+### Pipeline Improvements & Experimental Setup
+
+This stage upgraded the data cleaning and preprocessing pipeline prior to model training, focusing on multivariate imputation and post-preprocessing outlier filtering. Models were evaluated with 5-fold outer nested CV (30 Optuna trials $\times$ 5 inner folds, optimizing `roc_auc`). Imputation, outlier filtering, feature selection and tuning all sit inside the nested loop, so the estimates remain free of leakage.
+
+- **Advanced Imputation Strategies:** the baseline univariate imputation was replaced by three multivariate approaches benchmarked inside the pipeline: **KNN Imputer**, **MICE (IterativeImputer)** and **Random Forest Imputer** (MissForest iterative scheme). These preserve the covariance structure and multivariate distributions of the numeric predictors.
+- **Post-Preprocessing Outlier Removal:** an outlier filtering stage placed directly after imputation and scaling, pruning extreme multivariate anomalies so contaminated leverage points do not distort decision boundaries.
+- **Automated Feature Selection (VoteSelector):** unchanged from Week 8, still applied before tuning with its threshold tuned inside the nested loop. All models retained only **2 of 10 features** (`numeric__age`, `numeric__priors_count`).
+- **Baseline (Dummy):** no-model floor (`roc_auc = 0.500`, accuracy = 54.9%).
+
+---
+
+### Performance and Fairness Comparison
+
+Honest nested-CV estimates, with fairness audits based on out-of-fold False Positive Rate (FPR) for African-American (AA) and Caucasian (C) defendants (threshold = 0.5).
+
+| Model | Untuned ROC-AUC | Tuned ROC-AUC (Val) | Train-Val Gap (ROC-AUC) | Tuned Accuracy | Tuned F1 | Features Kept | FPR (AA) | FPR (C) | FPR Diff (AA − C) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Gradient Boosting** | 0.730 | **0.733** | +0.006 | **68.7%** | 0.618 | 2 of 10 | 29% | 16% | **13 p.p.** |
+| **XGBoost** | 0.713 | **0.733** | +0.005 | **68.7%** | **0.622** | 2 of 10 | 31% | 16–17% | **14–15 p.p.** |
+| **Hist Gradient Boosting** | 0.716 | 0.732 | +0.008 | **68.7%** | 0.618 | 2 of 10 | 29% | 16% | **13 p.p.** |
+| **AdaBoost** | 0.721 | 0.730 | +0.009 | 68.4% | 0.619 | 2 of 10 | 31% | 16–17% | **14–15 p.p.** |
+| **Random Forest** | 0.679 | 0.730 | +0.013 | 68.6% | 0.619 | 2 of 10 | 30% | 16% | **14 p.p.** |
+| **Decision Tree** | 0.663 | 0.725 | +0.015 | 68.4% | 0.611 | 2 of 10 | 30% | 16% | **14 p.p.** |
+| **Naive Bayes** | 0.711 | 0.715 | +0.001 | 63.8% | 0.416 | 2 of 10 | 13% | 5% | **8 p.p.** |
+| **COMPAS Score** | — | — | — | — | — | — | 45% | 23% | **22 p.p.** |
+| **Dummy (Baseline)** | 0.500 | 0.500 | 0.000 | 54.9% | 0.000 | 0 of 10 | 0% | 0% | **0 p.p.** |
+
+*Table 1: Nested-CV performance and out-of-fold FPR comparison with multivariate imputation, outlier removal and VoteSelector feature selection.*
+
+---
+
+### Overall Scoreboard Summary
+
+Models ranked on the selection metric (`roc_auc`):
+
+| Rank | Model | Tuned ROC-AUC (Nested CV) | Untuned ROC-AUC | Tuning Gain ($\Delta$) | No-Model Floor |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 (tie) | **Gradient Boosting** | **0.733** | 0.730 | +0.003 | 0.500 |
+| 1 (tie) | **XGBoost** | **0.733** | 0.713 | +0.020 | 0.500 |
+| 3 | **Hist Gradient Boosting** | 0.732 | 0.716 | +0.016 | 0.500 |
+| 4 (tie) | **AdaBoost** | 0.730 | 0.721 | +0.009 | 0.500 |
+| 4 (tie) | **Random Forest** | 0.730 | 0.679 | +0.051 | 0.500 |
+| 6 | **Decision Tree** | 0.725 | 0.663 | **+0.062** | 0.500 |
+| 7 | **Naive Bayes** | 0.715 | 0.711 | +0.004 | 0.500 |
+
+*Table 2: Consolidated scoreboard ranking models by honest nested cross-validation ROC-AUC.*
+
+---
+
+### Key Findings
+
+1. **Quality Gains from Advanced Imputation & Outlier Cleansing:**
+   - Adding KNN, MICE and Random Forest imputation alongside outlier removal produced a consistent lift of roughly 1% across all primary metrics.
+   - The top validation score rose from **0.726 → 0.733** `roc_auc`, and top accuracy from 68.0% to **68.7%**.
+   - Reconstructing missing values multivariately gives tree splits a cleaner signal.
+
+2. **Gradient Boosting & XGBoost Keep the Lead:**
+   - **Gradient Boosting** and **XGBoost** remain tied at the top (`roc_auc = 0.733`, accuracy = **68.7%**).
+   - **XGBoost** keeps the best balance, with the peak F1-score (**0.622**) and a minimal generalization error (**+0.005** gap).
+
+3. **Preserved Feature Selection Consensus:**
+   - Even with refined imputation and outlier scrubbing, VoteSelector isolated the same subset: **2 of 10 features** (`age` and `priors_count`).
+   - Cleaner data density reinforces that the signal is overwhelmingly concentrated in these two drivers.
+
+4. **Overfitting and Variance Control:**
+   - Train-validation gaps stayed tightly compressed across all tree models (**+0.005 to +0.015**).
+   - Removing extreme outliers after preprocessing curbed tree-depth exploitation of noisy edge cases without degrading sample support.
+
+5. **Algorithmic Fairness & Racial Disparity:**
+   - FPR gaps held steady against Week 8 and remain well below the commercial COMPAS benchmark (**22 p.p.**: 45% AA vs. 23% C).
+   - Gradient Boosting and Hist Gradient Boosting kept a **13 p.p.** gap (29% vs. 16%). Random Forest and Decision Tree kept **14 p.p.** (30% vs. 16%). AdaBoost and XGBoost held at **14–15 p.p.** (31% vs. 16–17%).
+   - Naive Bayes remains the most conservative at **8 p.p.** (13% vs. 5%).
+
+6. **Conclusion:**
+   - Refining the pipeline entry point with multivariate imputation (KNN, MICE, Random Forest) and post-preprocessing outlier filtering gave a steady ~+1% boost across the board, reaching **0.733 ROC-AUC and 68.7% accuracy** for Gradient Boosting and XGBoost.
+   - The pipeline stays compact, leak-safe and stable on the 2 core features.
