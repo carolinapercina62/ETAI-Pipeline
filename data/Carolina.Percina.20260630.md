@@ -418,3 +418,40 @@ Models ranked on the selection metric (`roc_auc`):
 6. **Conclusion:**
    - Refining the pipeline entry point with multivariate imputation (KNN, MICE, Random Forest) and post-preprocessing outlier filtering gave a steady ~+1% boost across the board, reaching **0.733 ROC-AUC and 68.7% accuracy** for Gradient Boosting and XGBoost.
    - The pipeline stays compact, leak-safe and stable on the 2 core features.
+
+# Week 11/12/13: Model Explainability
+
+## Why
+Until now the pipeline could train, select and evaluate a model, but not say *why* it predicts what it predicts. This week's addition closes that gap with two questions answered automatically:
+1. **Overall**: which columns does the model rely on?
+2. **Per person**: why did this person get this probability?
+
+## Changelog
+- **New:** `explain_global`, which produces permutation importance, SHAP bar and beeswarm plots, and a side-by-side ranking comparison.
+- **New:** `explain_rows`, which produces a SHAP waterfall, a LIME plot and a combined SHAP + LIME figure for each selected row, plus a text report.
+- **New:** `explain` section in the config (`random_state`, `n_repeats`, `n_rows`, `n_background`, `lime_num_features`).
+
+## How to read the results
+| Output | Question it answers |
+|---|---|
+| Permutation importance | If I break this column, does the model get worse? (helps it be right) |
+| Mean \|SHAP\| | How much does this feature move the predicted probability? |
+| SHAP waterfall | Average person → this person: which features pushed the probability up or down? |
+| LIME | Around this person, what does a simple local model say matters? |
+
+A feature can rank high in SHAP and low in permutation importance (it moves predictions but doesn't improve accuracy), so the two rankings are shown together on purpose.
+
+## Design choices worth remembering
+- Permutation importance is measured on **validation rows only**, with the pipeline refitted per fold, so it reflects generalisation and not memorisation.
+- SHAP explains the features **as the model sees them**; LIME and permutation importance work on the **original columns**.
+- SHAP uses the fast exact explainer for tree models and a slower generic one otherwise.
+- LIME needs complete data, so missing values are imputed first (median or most frequent category).
+- Everything is seeded through `explain.random_state`.
+
+## Limitations to keep in mind
+- LIME explanations are local approximations; check the reported fidelity R² before trusting them.
+- Model-agnostic SHAP can be slow on large samples (tune `n_rows` and `n_background`).
+- Importance shows association with the model's behaviour, not causal effect.
+
+## Deliverables
+`permutation_importance.png`, `shap_bar.png`, `shap_beeswarm.png`, `rankings.png`, and per row `shap_waterfall_<id>.png`, `lime_<id>.png`, `person_<id>.png`, plus the text reports.
